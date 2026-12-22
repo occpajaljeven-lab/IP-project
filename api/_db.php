@@ -7,11 +7,18 @@ function getDB(): PDO {
         return $pdo;
     }
 
-    $localConfigFile = __DIR__ . '/config.local.php';
-    $localConfig = is_file($localConfigFile) ? require $localConfigFile : [];
-    if (!is_array($localConfig)) {
-        $localConfig = [];
+    $localFile = __DIR__ . '/config.local.php';
+    $local = is_file($localFile) ? require $localFile : [];
+    if (!is_array($local)) {
+        $local = [];
     }
+
+    // Environment variables first (server), then config.local.php, then XAMPP defaults
+    $host = getenv('DB_HOST') ?: ($local['db_host'] ?? '127.0.0.1');
+    $port = getenv('DB_PORT') ?: ($local['db_port'] ?? '3306');
+    $name = getenv('DB_NAME') ?: ($local['db_name'] ?? 'bakunacard');
+    $user = getenv('DB_USER') ?: ($local['db_user'] ?? 'root');
+    $pass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : ($local['db_pass'] ?? '');
 
     $options = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -19,70 +26,24 @@ function getDB(): PDO {
         PDO::ATTR_EMULATE_PREPARES => false,
     ];
 
-    $sslCa = getenv('DB_SSL_CA') ?: '/etc/ssl/certs/ca-certificates.crt';
-    if (is_file($sslCa) && defined('PDO::MYSQL_ATTR_SSL_CA')) {
-        $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
-        if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
-            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
-        }
+    // TiDB Cloud requires TLS
+    if (str_ends_with($host, 'tidbcloud.com')) {
+        $options[PDO::MYSQL_ATTR_SSL_CA] = '/etc/ssl/certs/ca-certificates.crt';
     }
 
-    $envHost = getenv('DB_HOST');
-    $candidates = [];
-
-    if ($envHost !== false && $envHost !== '') {
-        $candidates[] = [
-            'host' => $envHost,
-            'port' => getenv('DB_PORT') ?: ($localConfig['port'] ?? '4000'),
-            'dbname' => getenv('DB_NAME') ?: ($localConfig['dbname'] ?? 'bakunacard'),
-            'username' => getenv('DB_USER') ?: ($localConfig['username'] ?? 'root'),
-            'password' => getenv('DB_PASS') !== false ? getenv('DB_PASS') : ($localConfig['password'] ?? ''),
-        ];
-    } else {
-        $candidates[] = [
-            'host' => $localConfig['host'] ?? '127.0.0.1',
-            'port' => $localConfig['port'] ?? '3306',
-            'dbname' => $localConfig['dbname'] ?? 'bakunacard',
-            'username' => $localConfig['username'] ?? 'root',
-            'password' => $localConfig['password'] ?? '',
-        ];
-        $candidates[] = [
-            'host' => '127.0.0.1',
-            'port' => '3306',
-            'dbname' => 'bakunacard',
-            'username' => 'root',
-            'password' => '',
-        ];
+    try {
+        $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
+        $pdo = new PDO($dsn, $user, $pass, $options);
+        return $pdo;
+    } catch (PDOException $e) {
+        error_log('DB connection failed: ' . $e->getMessage());
+        sendJson(500, ['error' => 'Database connection failed.']);
     }
-
-    $lastError = null;
-    foreach ($candidates as $cfg) {
-        try {
-            $dsn = sprintf(
-                'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
-                $cfg['host'],
-                $cfg['port'],
-                $cfg['dbname']
-            );
-            $pdo = new PDO($dsn, $cfg['username'], $cfg['password'], $options);
-            return $pdo;
-        } catch (PDOException $e) {
-            $lastError = $e->getMessage();
-        }
-    }
-
-    if ($lastError !== null) {
-        error_log('Database connection failed: ' . $lastError);
-    }
-    sendJson(500, ['error' => 'Database connection failed.']);
-    exit;
 }
 
 function sendJson(int $statusCode, array $payload): void {
-    if (!headers_sent()) {
-        http_response_code($statusCode);
-        header('Content-Type: application/json; charset=utf-8');
-    }
+    http_response_code($statusCode);
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode($payload);
     exit;
 }
