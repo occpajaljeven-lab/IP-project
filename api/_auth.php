@@ -2,6 +2,33 @@
 // api/_auth.php
 require_once __DIR__ . '/_db.php';
 
+$allowedOrigins = [
+    'https://frontend-quci30w1l-deploy-project4.vercel.app',
+    'http://localhost:5173',
+    'http://localhost:3000',
+];
+
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+if (in_array($origin, $allowedOrigins, true)) {
+    header("Access-Control-Allow-Origin: {$origin}");
+    header('Vary: Origin');
+    header('Access-Control-Allow-Credentials: true');
+    header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, X-User-Id, Authorization');
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+require_once __DIR__ . '/_db.php';
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
