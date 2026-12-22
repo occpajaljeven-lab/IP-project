@@ -13,49 +13,43 @@ function getDB(): PDO {
         $localConfig = [];
     }
 
+    $host = getenv('DB_HOST') ?: ($localConfig['host'] ?? '127.0.0.1');
+    $port = getenv('DB_PORT') ?: ($localConfig['port'] ?? ((str_contains($host, 'tidbcloud.com')) ? '4000' : '3306'));
+    $dbname = getenv('DB_NAME') ?: ($localConfig['dbname'] ?? 'bakunacard');
+    $username = getenv('DB_USER') ?: ($localConfig['username'] ?? 'root');
+    $password = getenv('DB_PASS') !== false ? getenv('DB_PASS') : ($localConfig['password'] ?? '');
+    $sslCa = getenv('DB_SSL_CA') ?: ($localConfig['ssl_ca'] ?? '');
+
     $options = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ];
 
-    // Candidate configurations in priority order:
-    // 1. Environment variables or config.local.php (if set)
-    // 2. Local XAMPP defaults (127.0.0.1, root, empty password)
-    // 3. Localhost socket/TCP fallback
-    $candidates = [
-        [
-            'host' => getenv('DB_HOST') ?: ($localConfig['host'] ?? '127.0.0.1'),
-            'dbname' => getenv('DB_NAME') ?: ($localConfig['dbname'] ?? 'bakunacard'),
-            'username' => getenv('DB_USER') ?: ($localConfig['username'] ?? 'root'),
-            'password' => getenv('DB_PASS') !== false ? getenv('DB_PASS') : ($localConfig['password'] ?? ''),
-        ],
-        [
-            'host' => '127.0.0.1',
-            'dbname' => 'bakunacard',
-            'username' => 'root',
-            'password' => '',
-        ],
-        [
-            'host' => 'localhost',
-            'dbname' => 'bakunacard',
-            'username' => 'root',
-            'password' => '',
-        ],
-    ];
-
-    foreach ($candidates as $cfg) {
-        try {
-            $dsn = "mysql:host={$cfg['host']};dbname={$cfg['dbname']};charset=utf8mb4";
-            $pdo = new PDO($dsn, $cfg['username'], $cfg['password'], $options);
-            return $pdo;
-        } catch (PDOException $e) {
-            // Try next candidate configuration
+    $isRemoteTiDB = str_contains($host, 'tidbcloud.com');
+    if ($isRemoteTiDB) {
+        if ($sslCa !== '' && is_file($sslCa) && defined('PDO::MYSQL_ATTR_SSL_CA')) {
+            $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+        }
+        if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
+            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = $sslCa !== '' && is_file($sslCa);
         }
     }
 
-    sendJson(500, ['error' => 'Database connection failed.']);
-    exit;
+    $dsn = "mysql:host={$host};port={$port};dbname={$dbname};charset=utf8mb4";
+
+    try {
+        $pdo = new PDO($dsn, $username, $password, $options);
+        return $pdo;
+    } catch (PDOException $e) {
+        error_log('DB connection error: ' . $e->getMessage());
+        $payload = ['error' => 'Database connection failed.'];
+        if (getenv('APP_DEBUG') === '1') {
+            $payload['details'] = $e->getMessage();
+        }
+        sendJson(500, $payload);
+        exit;
+    }
 }
 
 function sendJson(int $statusCode, array $payload): void {
