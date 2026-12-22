@@ -13,55 +13,76 @@ function getDB(): PDO {
         $localConfig = [];
     }
 
-    $host = getenv('DB_HOST') ?: ($localConfig['host'] ?? '127.0.0.1');
-    $port = getenv('DB_PORT') ?: ($localConfig['port'] ?? '4000');
-    $dbname = getenv('DB_NAME') ?: ($localConfig['dbname'] ?? 'bakunacard');
-    $username = getenv('DB_USER') ?: ($localConfig['username'] ?? 'root');
-    $password = getenv('DB_PASS') !== false ? getenv('DB_PASS') : ($localConfig['password'] ?? '');
-    $sslCa = getenv('DB_SSL_CA') ?: '/etc/ssl/certs/ca-certificates.crt';
-
     $options = [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-    PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
     ];
 
-    if (is_file($sslCa)) {
-    $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
-    if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
-        $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
-    }
-}
-
-    $isRemoteTiDB = str_contains($host, 'tidbcloud.com');
-    if ($isRemoteTiDB) {
-        if ($sslCa !== '' && is_file($sslCa) && defined('PDO::MYSQL_ATTR_SSL_CA')) {
-            $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
-        }
+    $sslCa = getenv('DB_SSL_CA') ?: '/etc/ssl/certs/ca-certificates.crt';
+    if (is_file($sslCa) && defined('PDO::MYSQL_ATTR_SSL_CA')) {
+        $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
         if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
-            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = $sslCa !== '' && is_file($sslCa);
+            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
         }
     }
 
-    $dsn = "mysql:host={$cfg['host']};dbname={$cfg['dbname']};charset=utf8mb4";
+    $envHost = getenv('DB_HOST');
+    $candidates = [];
 
-    try {
-        $pdo = new PDO($dsn, $username, $password, $options);
-        return $pdo;
-    } catch (PDOException $e) {
-        error_log('DB connection error: ' . $e->getMessage());
-        $payload = ['error' => 'Database connection failed.'];
-        if (getenv('APP_DEBUG') === '1') {
-            $payload['details'] = $e->getMessage();
-        }
-        sendJson(500, $payload);
-        exit;
+    if ($envHost !== false && $envHost !== '') {
+        $candidates[] = [
+            'host' => $envHost,
+            'port' => getenv('DB_PORT') ?: ($localConfig['port'] ?? '4000'),
+            'dbname' => getenv('DB_NAME') ?: ($localConfig['dbname'] ?? 'bakunacard'),
+            'username' => getenv('DB_USER') ?: ($localConfig['username'] ?? 'root'),
+            'password' => getenv('DB_PASS') !== false ? getenv('DB_PASS') : ($localConfig['password'] ?? ''),
+        ];
+    } else {
+        $candidates[] = [
+            'host' => $localConfig['host'] ?? '127.0.0.1',
+            'port' => $localConfig['port'] ?? '3306',
+            'dbname' => $localConfig['dbname'] ?? 'bakunacard',
+            'username' => $localConfig['username'] ?? 'root',
+            'password' => $localConfig['password'] ?? '',
+        ];
+        $candidates[] = [
+            'host' => '127.0.0.1',
+            'port' => '3306',
+            'dbname' => 'bakunacard',
+            'username' => 'root',
+            'password' => '',
+        ];
     }
+
+    $lastError = null;
+    foreach ($candidates as $cfg) {
+        try {
+            $dsn = sprintf(
+                'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+                $cfg['host'],
+                $cfg['port'],
+                $cfg['dbname']
+            );
+            $pdo = new PDO($dsn, $cfg['username'], $cfg['password'], $options);
+            return $pdo;
+        } catch (PDOException $e) {
+            $lastError = $e->getMessage();
+        }
+    }
+
+    if ($lastError !== null) {
+        error_log('Database connection failed: ' . $lastError);
+    }
+    sendJson(500, ['error' => 'Database connection failed.']);
+    exit;
 }
 
 function sendJson(int $statusCode, array $payload): void {
-    http_response_code($statusCode);
-    header('Content-Type: application/json; charset=utf-8');
+    if (!headers_sent()) {
+        http_response_code($statusCode);
+        header('Content-Type: application/json; charset=utf-8');
+    }
     echo json_encode($payload);
     exit;
 }
