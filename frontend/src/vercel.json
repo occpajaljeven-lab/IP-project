@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://ip-project-production-9fc40507.up.railway.app/$1"
+    }
+  ]
+}
