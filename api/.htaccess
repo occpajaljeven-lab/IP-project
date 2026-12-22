@@ -3,3 +3,12 @@
     Require all denied
 </FilesMatch>
 Options -Indexes
+
+Header unset Access-Control-Allow-Origin
+Header always set Access-Control-Allow-Origin "*"
+Header always set Access-Control-Allow-Headers "Content-Type, X-User-Id"
+Header always set Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} OPTIONS
+RewriteRule ^ - [R=204,L]

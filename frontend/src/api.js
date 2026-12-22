@@ -1,4 +1,7 @@
 const STORAGE_KEY = 'bakunacard_active_user';
+const API_BASE = import.meta.env.PROD
+  ? 'https://ip-project-production-9fc40507.up.railway.app'
+  : '/api';
 
 export function getStoredUser() {
   try {
@@ -21,7 +24,7 @@ async function request(path, options = {}) {
   const user = getStoredUser();
   const authHeaders = user?.id ? { 'X-User-Id': String(user.id) } : {};
 
-  const res = await fetch(`/api/${path}`, {
+    const res = await fetch(`${API_BASE}/${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -32,7 +35,7 @@ async function request(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new Error(data.error?.message || data.error || `Request failed (${res.status})`);
   }
   return data;
 }

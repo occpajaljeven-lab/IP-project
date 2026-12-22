@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && docker-php-ext-install pdo pdo_mysql
 
-RUN a2enmod rewrite
+RUN a2enmod rewrite headers
 
 COPY . /var/www/html/
 
